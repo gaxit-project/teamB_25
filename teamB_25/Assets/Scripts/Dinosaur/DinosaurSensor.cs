@@ -1,0 +1,76 @@
+using UnityEngine;
+
+/// <summary>恐竜に聞こえたプレイヤーの足音</summary>
+public enum HeardFootstep
+{
+    None,
+    Walk,    // 近くで歩いた
+    RunNear, // 近くで走った
+    RunFar,  // 遠くで走った
+}
+/// <summary>
+/// 恐竜の知覚。プレイヤーが見えるか、足音が聞こえるかを調べるだけで、状態は変えない。
+/// </summary>
+public class DinosaurSensor
+{
+    private const float EyeHeight = 1.5f; // 目線の高さ
+
+    private readonly Transform self;
+    private readonly Transform player;
+    private readonly PlayerBase playerBase;
+    private readonly float detectionRange;
+    private readonly float detectionAngle;
+    private readonly float walkHearingRange; // 追加：歩く音が聞こえる距離
+    private readonly float runHearingRange;  // 追加：走る音が聞こえる距離
+
+    // 追加：プレイヤーまでの距離
+    public float DistanceToPlayer => Vector3.Distance(self.position, player.position);
+
+    public DinosaurSensor(Transform self, Transform player, PlayerBase playerBase,
+        float detectionRange, float detectionAngle,
+        float walkHearingRange, float runHearingRange) // 追加
+    {
+        this.self = self;
+        this.player = player;
+        this.playerBase = playerBase;
+        this.detectionRange = detectionRange;
+        this.detectionAngle = detectionAngle;
+        this.walkHearingRange = walkHearingRange; // 追加
+        this.runHearingRange = runHearingRange;   // 追加
+    }
+
+    // 視野角 → 遮蔽物 → 隠れ状態 の順で調べる
+    public bool CanSeePlayer()
+    {
+        Vector3 origin = self.position + Vector3.up * EyeHeight;
+        Vector3 toPlayer = player.position - origin;
+        toPlayer.y = 0f; // 高低差は無視する
+        Vector3 direction = toPlayer.normalized;
+
+        // モデルの正面が -Z のため、forward の逆を正面として扱う
+        if (Vector3.Angle(-self.forward, direction) > detectionAngle) return false;
+        if (!Physics.Raycast(origin, direction, out RaycastHit hit, detectionRange)) return false;
+        if (hit.transform != player) return false;
+
+        // 隠れていても、入るところを見られていたら見える
+        return !playerBase.IsFounding || playerBase.LookedHiding;
+    }
+    // どんな足音が聞こえたかを調べる
+    public HeardFootstep HearFootstep()
+    {
+        if (playerBase.IsFounding) return HeardFootstep.None; // 隠れている間は聞こえない
+
+        float distance = DistanceToPlayer;
+        if (distance < walkHearingRange)
+        {
+            if (playerBase.IsRunningNow) return HeardFootstep.RunNear;
+            if (playerBase.IsWalkingNow) return HeardFootstep.Walk;
+        }
+        else if (distance < runHearingRange && playerBase.IsRunningNow)
+        {
+            return HeardFootstep.RunFar;
+        }
+
+        return HeardFootstep.None;
+    }
+}

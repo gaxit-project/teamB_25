@@ -17,6 +17,7 @@ public class Dinosaur_Base : MonoBehaviour
     // === 参照 ===
     private Transform playerTransform;
     private PlayerBase playerScript;
+    private DinosaurSensor sensor;
     [SerializeField] private Transform modelTransform; // 見た目を進行方向へ向けるために使用
     [SerializeField] private WarningUIManager warningUIManager; // 視野狭窄UI
 
@@ -100,6 +101,7 @@ public class Dinosaur_Base : MonoBehaviour
             return;
         }
 
+        sensor = new DinosaurSensor(transform, playerTransform, playerScript,detectionRange, detectionAngle,vigilanceWalkDistance, vigilanceRunDistance);
         // 恐竜らしい曲がり方にするため、回転はNavMeshAgentに任せず FixedUpdate で制御する
         agent.updateRotation = false;
 
@@ -112,24 +114,18 @@ public class Dinosaur_Base : MonoBehaviour
     // 状態遷移の判定はここに集約する（各状態の挙動側では遷移させない）
     State EvaluateTransitions(State current)
     {
-        float distanceToPlayer = Vector3.Distance(transform.position, playerTransform.position);
-
         switch (current)
         {
             case State.Patrol:
                 if (isPlayerVisible) return State.Roar;
                 if (RandomIdleTriggered()) return State.Idle;
-                if (!playerScript.IsFounding)
+                switch (sensor.HearFootstep())
                 {
-                    if (distanceToPlayer < vigilanceWalkDistance)
-                    {
-                        if (playerScript.IsRunningNow) return State.Chase;
-                        if (playerScript.IsWalkingNow) return State.Vigilance;
-                    }
-                    else if (distanceToPlayer < vigilanceRunDistance && playerScript.IsRunningNow)
-                    {
+                    case HeardFootstep.RunNear:
+                        return State.Chase;
+                    case HeardFootstep.Walk:
+                    case HeardFootstep.RunFar:
                         return State.Vigilance;
-                    }
                 }
                 break;
 
@@ -140,7 +136,7 @@ public class Dinosaur_Base : MonoBehaviour
 
             case State.Vigilance:
                 if (isPlayerVisible) return State.Roar;
-                if (distanceToPlayer >= vigilanceRunDistance) return State.Patrol;
+                if (sensor.DistanceToPlayer >= vigilanceRunDistance) return State.Patrol;
                 break;
 
             case State.Roar:
@@ -183,7 +179,8 @@ public class Dinosaur_Base : MonoBehaviour
             );
         }
 
-        isPlayerVisible = DetectPlayerByRay();
+        isPlayerVisible = sensor.CanSeePlayer();
+
 
         State next = EvaluateTransitions(currentState);
         if (next != currentState)
@@ -307,46 +304,6 @@ public class Dinosaur_Base : MonoBehaviour
 
             currentSE = newSE;
         }
-    }
-
-    // プレイヤーが隠れている場合の可視判定
-    private bool CanSeePlayer()
-    {
-        if (playerScript == null) return false;
-
-        // 隠れていなければ見える
-        if (!playerScript.IsFounding) return true;
-
-        // 隠れていても、入るところを見られていたら追跡を継続する
-        if (playerScript.LookedHiding) return true;
-
-        return false;
-    }
-
-    // 視野角チェック → Rayで遮蔽物チェック → 隠れ状態チェック の順で判定する
-    private bool DetectPlayerByRay()
-    {
-        if (playerTransform == null) return false;
-
-        Vector3 origin = transform.position + Vector3.up * 1.5f; // 目線の高さ
-        Vector3 toPlayer = playerTransform.position - origin;
-        toPlayer.y = 0f; // 高低差は無視して水平方向のみで判定
-
-        Vector3 direction = toPlayer.normalized;
-
-        // モデルの正面が -Z のため、transform.forward の逆を正面として扱う
-        float angleToPlayer = Vector3.Angle(-transform.forward, direction);
-        if (angleToPlayer > detectionAngle) return false;
-
-        if (Physics.Raycast(origin, direction, out RaycastHit hit, detectionRange))
-        {
-            if (hit.transform == playerTransform)
-            {
-                return CanSeePlayer();
-            }
-        }
-
-        return false;
     }
 
     // 状態に応じた速度設定を一元化
