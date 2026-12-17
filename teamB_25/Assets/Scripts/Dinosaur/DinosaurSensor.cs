@@ -20,23 +20,21 @@ public class DinosaurSensor
     private readonly PlayerBase playerBase;
     private readonly float detectionRange;
     private readonly float detectionAngle;
-    private readonly float walkHearingRange; // 追加：歩く音が聞こえる距離
-    private readonly float runHearingRange;  // 追加：走る音が聞こえる距離
+    private readonly float walkHearingRange; // 歩く音が聞こえる距離
+    private readonly float runHearingRange;  // 走る音が聞こえる距離
 
-    // 追加：プレイヤーまでの距離
+    // プレイヤーまでの距離
     public float DistanceToPlayer => Vector3.Distance(self.position, player.position);
 
-    public DinosaurSensor(Transform self, Transform player, PlayerBase playerBase,
-        float detectionRange, float detectionAngle,
-        float walkHearingRange, float runHearingRange) // 追加
+    public DinosaurSensor(Transform self, Transform player, PlayerBase playerBase,float detectionRange, float detectionAngle,float walkHearingRange, float runHearingRange)
     {
         this.self = self;
         this.player = player;
         this.playerBase = playerBase;
         this.detectionRange = detectionRange;
         this.detectionAngle = detectionAngle;
-        this.walkHearingRange = walkHearingRange; // 追加
-        this.runHearingRange = runHearingRange;   // 追加
+        this.walkHearingRange = walkHearingRange;
+        this.runHearingRange = runHearingRange;
     }
 
     // 視野角 → 遮蔽物 → 隠れ状態 の順で調べる
