@@ -2,11 +2,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
-/// <summary>
-/// 恐竜AI本体。Patrol / Idle / Vigilance / Roar / Chase のステートマシン。
-/// 状態遷移は EvaluateTransitions に集約し、各状態の挙動は *State() メソッドに分けている。
-/// 連携: PlayerBase(プレイヤーの状態), DinosaurAnimationManager, AudioManager, WarningUIManager
-/// </summary>
 [RequireComponent(typeof(NavMeshAgent))]
 public class Dinosaur_Base : MonoBehaviour
 {
@@ -18,6 +13,7 @@ public class Dinosaur_Base : MonoBehaviour
     private Transform playerTransform;
     private PlayerBase playerScript;
     private DinosaurSensor sensor;
+    private DinosaurBrain brain;
     [SerializeField] private Transform modelTransform; // 見た目を進行方向へ向けるために使用
     [SerializeField] private WarningUIManager warningUIManager; // 視野狭窄UI
 
@@ -28,9 +24,6 @@ public class Dinosaur_Base : MonoBehaviour
     private int patrolDest = 0;
 
     // === Idle ===
-    private float idleTimer = 0f;
-    private float idleDuration = 4f;
-    private float nextIdleTime = 0f;
     private bool playedIdleAnimation = false;
 
     // === Vigilance(警戒) ===
@@ -43,12 +36,8 @@ public class Dinosaur_Base : MonoBehaviour
     [Header("Chase 設定")]
     [SerializeField] private float chaseSpeed = 6f;
     [SerializeField] private float lostSightDelay = 2.0f;
-    private bool isPlayerVisible = false;
-    private float lostSightTimer = 0f;
 
     // === Roar(咆哮) ===
-    private float roarTimer = 0f;
-    private float roarDuration = 2.5f;
     private bool hasRoared = false;
 
     // === 回転・視野 ===
@@ -68,16 +57,7 @@ public class Dinosaur_Base : MonoBehaviour
     private string currentSE = ""; // 現在再生中の足音SE名
 
     // === 現在の状態 ===
-    private State currentState = State.Patrol;
-
-    public enum State
-    {
-        Patrol,
-        Idle,
-        Vigilance,
-        Chase,
-        Roar,
-    }
+    private DinosaurState currentState = DinosaurState.Patrol;
 
     private void Awake()
     {
@@ -102,6 +82,7 @@ public class Dinosaur_Base : MonoBehaviour
         }
 
         sensor = new DinosaurSensor(transform, playerTransform, playerScript,detectionRange, detectionAngle,vigilanceWalkDistance, vigilanceRunDistance);
+        brain = new DinosaurBrain(vigilanceRunDistance, lostSightDelay);
         // 恐竜らしい曲がり方にするため、回転はNavMeshAgentに任せず FixedUpdate で制御する
         agent.updateRotation = false;
 
@@ -109,58 +90,6 @@ public class Dinosaur_Base : MonoBehaviour
         {
             agent.SetDestination(patrolPoints[patrolDest].position);
         }
-    }
-
-    // 状態遷移の判定はここに集約する（各状態の挙動側では遷移させない）
-    State EvaluateTransitions(State current)
-    {
-        switch (current)
-        {
-            case State.Patrol:
-                if (isPlayerVisible) return State.Roar;
-                if (RandomIdleTriggered()) return State.Idle;
-                switch (sensor.HearFootstep())
-                {
-                    case HeardFootstep.RunNear:
-                        return State.Chase;
-                    case HeardFootstep.Walk:
-                    case HeardFootstep.RunFar:
-                        return State.Vigilance;
-                }
-                break;
-
-            case State.Idle:
-                if (isPlayerVisible) return State.Roar;
-                if (idleTimer >= idleDuration) return State.Patrol;
-                break;
-
-            case State.Vigilance:
-                if (isPlayerVisible) return State.Roar;
-                if (sensor.DistanceToPlayer >= vigilanceRunDistance) return State.Patrol;
-                break;
-
-            case State.Roar:
-                if (roarTimer >= roarDuration) return State.Chase;
-                break;
-
-            case State.Chase:
-                // 一瞬見失っただけでは追跡をやめず、lostSightDelay 秒見えなかったら巡回に戻る
-                if (!isPlayerVisible)
-                {
-                    lostSightTimer += Time.deltaTime;
-                    if (lostSightTimer >= lostSightDelay)
-                    {
-                        return State.Patrol;
-                    }
-                }
-                else
-                {
-                    lostSightTimer = 0f;
-                }
-                break;
-        }
-
-        return current;
     }
 
     // 処理順: 向き更新 → 視界判定 → 状態遷移 → 各状態の挙動
@@ -179,10 +108,7 @@ public class Dinosaur_Base : MonoBehaviour
             );
         }
 
-        isPlayerVisible = sensor.CanSeePlayer();
-
-
-        State next = EvaluateTransitions(currentState);
+        DinosaurState next = brain.Think(sensor.CanSeePlayer(), sensor.HearFootstep(), sensor.DistanceToPlayer);
         if (next != currentState)
         {
             SwitchState(next);
@@ -190,18 +116,19 @@ public class Dinosaur_Base : MonoBehaviour
 
         switch (currentState)
         {
-            case State.Patrol: PatrolState(); break;
-            case State.Idle: IdleState(); break;
-            case State.Vigilance: VigilanceState(); break;
-            case State.Roar: RoarState(); break;
-            case State.Chase: ChaseState(); break;
+            case DinosaurState.Patrol: PatrolState(); break;
+            case DinosaurState.Idle: IdleState(); break;
+            case DinosaurState.Vigilance: VigilanceState(); break;
+            case DinosaurState.Roar: RoarState(); break;
+            case DinosaurState.Chase: ChaseState(); break;
         }
+        
     }
 
-    void SwitchState(State newState)
+    void SwitchState(DinosaurState newState)
     {
         // Chaseを抜けるときは追跡BGMと警告UIを止める
-        if (currentState == State.Chase && newState != State.Chase)
+        if (currentState == DinosaurState.Chase && newState != DinosaurState.Chase)
         {
             if (AudioManager.Instance != null)
             {
@@ -216,13 +143,11 @@ public class Dinosaur_Base : MonoBehaviour
         // 現在の状態のリセット
         switch (currentState)
         {
-            case State.Idle:
-                idleTimer = 0f;
+            case DinosaurState.Idle:
                 playedIdleAnimation = false;
                 break;
 
-            case State.Roar:
-                roarTimer = 0f;
+            case DinosaurState.Roar:
                 hasRoared = false;
                 break;
         }
@@ -232,8 +157,8 @@ public class Dinosaur_Base : MonoBehaviour
         // 新しい状態の初期処理
         switch (newState)
         {
-            case State.Patrol:
-                SetSpeedForState(State.Patrol);
+            case DinosaurState.Patrol:
+                SetSpeedForState(DinosaurState.Patrol);
                 if (patrolPoints.Length > 0)
                 {
                     agent.isStopped = false;
@@ -241,19 +166,17 @@ public class Dinosaur_Base : MonoBehaviour
                 }
                 break;
 
-            case State.Idle:
-                idleTimer = 0f;
+            case DinosaurState.Idle:
                 playedIdleAnimation = false;
                 agent.isStopped = true;
                 break;
 
-            case State.Vigilance:
-                SetSpeedForState(State.Vigilance);
+            case DinosaurState.Vigilance:
+                SetSpeedForState(DinosaurState.Vigilance);
                 agent.isStopped = false;
                 break;
 
-            case State.Roar:
-                roarTimer = 0f;
+            case DinosaurState.Roar:
                 hasRoared = false;
                 agent.isStopped = true;
                 if (AudioManager.Instance != null)
@@ -266,10 +189,9 @@ public class Dinosaur_Base : MonoBehaviour
                 }
                 break;
 
-            case State.Chase:
-                SetSpeedForState(State.Chase);
+            case DinosaurState.Chase:
+                SetSpeedForState(DinosaurState.Chase);
                 agent.isStopped = false;
-                lostSightTimer = 0f;
                 break;
         }
     }
@@ -280,7 +202,7 @@ public class Dinosaur_Base : MonoBehaviour
         if (AudioManager.Instance == null) return;
 
         // IdleやRoar中は足音を鳴らさない
-        if (currentState == State.Idle || currentState == State.Roar)
+        if (currentState == DinosaurState.Idle || currentState == DinosaurState.Roar)
         {
             if (!string.IsNullOrEmpty(currentSE))
             {
@@ -307,32 +229,22 @@ public class Dinosaur_Base : MonoBehaviour
     }
 
     // 状態に応じた速度設定を一元化
-    void SetSpeedForState(State state)
+    void SetSpeedForState(DinosaurState state)
     {
         switch (state)
         {
-            case State.Patrol:
+            case DinosaurState.Patrol:
                 agent.speed = patrolSpeed;
                 break;
-            case State.Vigilance:
+            case DinosaurState.Vigilance:
                 agent.speed = vigilanceSpeed;
                 break;
-            case State.Chase:
+            case DinosaurState.Chase:
                 agent.speed = chaseSpeed;
                 break;
         }
     }
 
-    // 10?60秒おきにtrueを返す（呼ぶたびに次回時刻を更新する）
-    bool RandomIdleTriggered()
-    {
-        if (Time.time >= nextIdleTime)
-        {
-            nextIdleTime = Time.time + Random.Range(10f, 60f);
-            return true;
-        }
-        return false;
-    }
 
     void PatrolState()
     {
@@ -350,8 +262,6 @@ public class Dinosaur_Base : MonoBehaviour
 
     void IdleState()
     {
-        idleTimer += Time.deltaTime;
-
         // 首振り演出
         float rotationSpeed = 30f;
         transform.Rotate(0f, Mathf.Sin(Time.time * 2f) * rotationSpeed * Time.deltaTime, 0f);
@@ -384,7 +294,6 @@ public class Dinosaur_Base : MonoBehaviour
 
     void RoarState()
     {
-        roarTimer += Time.deltaTime; // Chaseへの遷移条件(roarDuration)に使う
         agent.velocity = Vector3.zero;
         agent.isStopped = true;
 
