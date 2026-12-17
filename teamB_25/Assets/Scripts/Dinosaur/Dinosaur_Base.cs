@@ -1,0 +1,107 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+/// <summary>
+/// 恐竜AI本体。設定値を持ち、知覚(Sensor) → 判断(Brain) → 行動(Actuator) の順に呼び出す。
+/// 連携: PlayerBase(プレイヤーの状態), DinosaurAnimationManager, AudioManager, WarningUIManager
+/// </summary>
+[RequireComponent(typeof(NavMeshAgent))]
+public class Dinosaur_Base : MonoBehaviour
+{
+    // === 役割ごとのクラス ===
+    private DinosaurSensor sensor;
+    private DinosaurBrain brain;
+    private DinosaurActuator actuator;
+
+    // === 参照 ===
+    private Transform playerTransform;
+    private PlayerBase playerScript;
+    [SerializeField] private Transform modelTransform; // 見た目を進行方向へ向けるために使用
+    [SerializeField] private WarningUIManager warningUIManager; // 視野狭窄UI
+
+    [Header("Patrol 設定")]
+    [SerializeField] private Transform[] patrolPoints;
+    [SerializeField] private float patrolSpeed = 2f;
+
+    [Header("Vigilance 設定")]
+    [SerializeField] private float vigilanceWalkDistance = 20f;
+    [SerializeField] private float vigilanceRunDistance = 30f;
+    [SerializeField] private float vigilanceSpeed = 2f;
+
+    [Header("Chase 設定")]
+    [SerializeField] private float chaseSpeed = 6f;
+    [SerializeField] private float lostSightDelay = 2.0f;
+
+    [SerializeField] private float turnSpeed = 2f;
+
+    [Header("視野角設定")]
+    [SerializeField] private float detectionRange = 10f;
+    [SerializeField] private float detectionAngle = 30f;
+
+    // === ロッカーに入ったところを見られているかどうか ===
+    private bool isLooked = false;
+    public bool IsLooked => isLooked;
+
+    // === 見ている恐竜の一元化 ===
+    public static List<Dinosaur_Base> dinosLookingAtPlayer = new List<Dinosaur_Base>();
+
+    void Start()
+    {
+        GameObject playerObj = GameObject.FindWithTag("Player");
+        if (playerObj != null)
+        {
+            playerTransform = playerObj.transform;
+        }
+        playerScript = FindObjectOfType<PlayerBase>();
+
+        if (playerTransform == null || playerScript == null || modelTransform == null)
+        {
+            enabled = false;
+            return;
+        }
+
+        sensor = new DinosaurSensor(transform, playerTransform, playerScript,
+            detectionRange, detectionAngle, vigilanceWalkDistance, vigilanceRunDistance);
+        brain = new DinosaurBrain(vigilanceRunDistance, lostSightDelay);
+        actuator = new DinosaurActuator(transform, modelTransform,
+            GetComponent<NavMeshAgent>(), GetComponent<DinosaurAnimationManager>(),
+            warningUIManager, patrolPoints,
+            patrolSpeed, vigilanceSpeed, chaseSpeed, turnSpeed);
+    }
+
+    // 処理順: 向き更新 → 知覚 → 判断 → 行動
+    void FixedUpdate()
+    {
+        actuator.TurnToMoveDirection();
+
+        DinosaurState state = brain.Think(
+            sensor.CanSeePlayer(), sensor.HearFootstep(), sensor.DistanceToPlayer);
+
+        actuator.Act(state, playerTransform.position);
+    }
+
+    public bool IsFoundingPlayer()
+    {
+        return playerScript != null && playerScript.IsFounding;
+    }
+
+    // 視野範囲をシーンビューに描画(エディタ専用)
+    private void OnDrawGizmosSelected()
+    {
+        Vector3 origin = transform.position + Vector3.up * 1.5f;
+
+        Gizmos.color = Color.green;
+        Gizmos.DrawWireSphere(origin, detectionRange);
+
+        Vector3 front = -transform.forward;
+        Vector3 leftDir = Quaternion.Euler(0, -detectionAngle, 0) * front;
+        Vector3 rightDir = Quaternion.Euler(0, detectionAngle, 0) * front;
+
+        Gizmos.color = Color.yellow;
+        Gizmos.DrawRay(origin, leftDir * detectionRange);
+        Gizmos.DrawRay(origin, rightDir * detectionRange);
+
+        Gizmos.color = Color.red;
+        Gizmos.DrawRay(origin, front * detectionRange);
+    }
+}

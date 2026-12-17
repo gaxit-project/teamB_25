@@ -1,0 +1,200 @@
+using UnityEngine;
+using UnityEngine.AI;
+
+/// <summary>
+/// 恐竜の行動。渡された状態に合わせて移動・アニメーション・音を実行するだけで、状態は決めない。
+/// </summary>
+public class DinosaurActuator
+{
+    private readonly Transform self;
+    private readonly Transform model; // 見た目を進行方向へ向けるために使用
+    private readonly NavMeshAgent agent;
+    private readonly DinosaurAnimationManager animationManager;
+    private readonly WarningUIManager warningUIManager;
+
+    private readonly Transform[] patrolPoints;
+    private readonly float patrolSpeed;
+    private readonly float vigilanceSpeed;
+    private readonly float chaseSpeed;
+    private readonly float turnSpeed;
+
+    private DinosaurState currentState = DinosaurState.Patrol;
+    private int patrolDest = 0;
+    private bool playedIdleAnimation = false;
+    private bool hasRoared = false;
+    private string currentSE = ""; // 現在再生中の足音SE名
+
+    public DinosaurActuator(Transform self, Transform model, NavMeshAgent agent,
+        DinosaurAnimationManager animationManager, WarningUIManager warningUIManager,
+        Transform[] patrolPoints, float patrolSpeed, float vigilanceSpeed,
+        float chaseSpeed, float turnSpeed)
+    {
+        this.self = self;
+        this.model = model;
+        this.agent = agent;
+        this.animationManager = animationManager;
+        this.warningUIManager = warningUIManager;
+        this.patrolPoints = patrolPoints;
+        this.patrolSpeed = patrolSpeed;
+        this.vigilanceSpeed = vigilanceSpeed;
+        this.chaseSpeed = chaseSpeed;
+        this.turnSpeed = turnSpeed;
+
+        // 恐竜らしい曲がり方にするため、回転はNavMeshAgentに任せない
+        agent.updateRotation = false;
+
+        if (patrolPoints.Length > 0 && patrolPoints[patrolDest] != null)
+        {
+            agent.SetDestination(patrolPoints[patrolDest].position);
+        }
+    }
+
+    // 進んでいる方向へ少しずつ向きを変える
+    public void TurnToMoveDirection()
+    {
+        if (agent.velocity.sqrMagnitude <= 0.01f) return;
+
+        Quaternion targetRotation = Quaternion.LookRotation(agent.velocity.normalized);
+
+        // モデルの正面が -Z のため、180度補正をかけている
+        model.rotation = Quaternion.Slerp(
+            model.rotation,
+            targetRotation * Quaternion.Euler(0f, 180f, 0f),
+            turnSpeed * Time.deltaTime
+        );
+    }
+
+    // FixedUpdate ごとに1回呼び、状態に合わせて動く
+    public void Act(DinosaurState state, Vector3 playerPosition)
+    {
+        if (state != currentState)
+        {
+            SwitchState(state);
+        }
+
+        switch (currentState)
+        {
+            case DinosaurState.Patrol: Patrol(); break;
+            case DinosaurState.Idle: Idle(); break;
+            case DinosaurState.Vigilance: Vigilance(playerPosition); break;
+            case DinosaurState.Roar: Roar(); break;
+            case DinosaurState.Chase: Chase(playerPosition); break;
+        }
+    }
+
+    private void SwitchState(DinosaurState newState)
+    {
+        // 追跡をやめるときは追跡BGMと警告UIを止める
+        if (currentState == DinosaurState.Chase)
+        {
+            if (AudioManager.Instance != null) AudioManager.Instance.StopBGM();
+            if (warningUIManager != null) warningUIManager.HideWarning();
+        }
+
+        currentState = newState;
+
+        switch (newState)
+        {
+            case DinosaurState.Patrol:
+                agent.speed = patrolSpeed;
+                if (patrolPoints.Length > 0)
+                {
+                    agent.isStopped = false;
+                    agent.SetDestination(patrolPoints[patrolDest].position);
+                }
+                break;
+
+            case DinosaurState.Idle:
+                playedIdleAnimation = false;
+                agent.isStopped = true;
+                break;
+
+            case DinosaurState.Vigilance:
+                agent.speed = vigilanceSpeed;
+                agent.isStopped = false;
+                break;
+
+            case DinosaurState.Roar:
+                hasRoared = false;
+                agent.isStopped = true;
+                if (AudioManager.Instance != null) AudioManager.Instance.PlayBGM("ChaseBGM");
+                if (warningUIManager != null) warningUIManager.ShowWarning();
+                break;
+
+            case DinosaurState.Chase:
+                agent.speed = chaseSpeed;
+                agent.isStopped = false;
+                break;
+        }
+    }
+
+    private void Patrol()
+    {
+        if (patrolPoints.Length == 0) return;
+
+        UpdateFootstepSE(AudioDefine.Walk);
+        animationManager?.PlayWalk();
+
+        if (!agent.pathPending && agent.remainingDistance <= 0.2f)
+        {
+            patrolDest = (patrolDest + 1) % patrolPoints.Length;
+            agent.SetDestination(patrolPoints[patrolDest].position);
+        }
+    }
+
+    private void Idle()
+    {
+        // 首振り演出
+        float rotationSpeed = 30f;
+        self.Rotate(0f, Mathf.Sin(Time.time * 2f) * rotationSpeed * Time.deltaTime, 0f);
+
+        if (playedIdleAnimation) return;
+
+        // 80%で通常の待機、20%で匂いを嗅ぐ
+        if (Random.value < 0.8f) animationManager?.PlayIdle();
+        else animationManager?.PlaySniff();
+
+        playedIdleAnimation = true;
+    }
+
+    // ゆっくりプレイヤーへ近づく
+    private void Vigilance(Vector3 playerPosition)
+    {
+        animationManager?.PlayWalk();
+        agent.SetDestination(playerPosition);
+    }
+
+    private void Roar()
+    {
+        agent.velocity = Vector3.zero;
+        agent.isStopped = true;
+
+        if (hasRoared) return;
+
+        animationManager?.PlayRoar();
+        if (AudioManager.Instance != null) AudioManager.Instance.PlaySE("Rouring", self.position);
+        hasRoared = true;
+    }
+
+    private void Chase(Vector3 playerPosition)
+    {
+        agent.isStopped = false;
+        animationManager?.PlayRun();
+        agent.SetDestination(playerPosition);
+        UpdateFootstepSE(AudioDefine.Dash);
+    }
+
+    // 足音SEの切り替え。同じSEが鳴っている間は再生し直さない
+    private void UpdateFootstepSE(string newSE)
+    {
+        if (AudioManager.Instance == null || currentSE == newSE) return;
+
+        if (!string.IsNullOrEmpty(currentSE))
+        {
+            AudioManager.Instance.DestroySE(currentSE, self);
+        }
+
+        AudioManager.Instance.PlaySELoop(newSE, self);
+        currentSE = newSE;
+    }
+}
