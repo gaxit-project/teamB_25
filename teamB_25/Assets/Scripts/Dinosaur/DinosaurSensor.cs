@@ -22,6 +22,7 @@ public class DinosaurSensor
     private readonly float detectionAngle;
     private readonly float walkHearingRange; // 歩く音が聞こえる距離
     private readonly float runHearingRange;  // 走る音が聞こえる距離
+    private bool sawPlayer = false; // 最後に調べたとき、プレイヤーが見えていたか
 
     // プレイヤーまでの距離
     public float DistanceToPlayer => Vector3.Distance(self.position, player.position);
@@ -37,8 +38,18 @@ public class DinosaurSensor
         this.runHearingRange = runHearingRange;
     }
 
-    // 視野角 → 遮蔽物 → 隠れ状態 の順で調べる
+    // プレイヤーが見えるか。隠れている間は、隠れる直前に見えていたかどうかを返す
     public bool CanSeePlayer()
+    {
+        if (!playerBase.IsFounding)
+        {
+            sawPlayer = IsInSight();
+        }
+        return sawPlayer;
+    }
+
+    // 視野角 → 遮蔽物 の順で調べる
+    private bool IsInSight()
     {
         Vector3 origin = self.position + Vector3.up * EyeHeight;
         Vector3 toPlayer = player.position - origin;
@@ -47,11 +58,9 @@ public class DinosaurSensor
 
         // モデルの正面が -Z のため、forward の逆を正面として扱う
         if (Vector3.Angle(-self.forward, direction) > detectionAngle) return false;
-        if (!Physics.Raycast(origin, direction, out RaycastHit hit, detectionRange)) return false;
-        if (hit.transform != player) return false;
-
-        // 隠れていても、入るところを見られていたら見える
-        return !playerBase.IsFounding || playerBase.LookedHiding;
+        // ロッカーなどのトリガーは視線を遮らないので無視する
+        if (!Physics.Raycast(origin, direction, out RaycastHit hit, detectionRange,Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+        return hit.transform == player;
     }
     // どんな足音が聞こえたかを調べる
     public HeardFootstep HearFootstep()

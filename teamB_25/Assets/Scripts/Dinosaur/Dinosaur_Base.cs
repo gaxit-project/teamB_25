@@ -38,10 +38,6 @@ public class Dinosaur_Base : MonoBehaviour
     [SerializeField] private float detectionRange = 10f;
     [SerializeField] private float detectionAngle = 30f;
 
-    // === ロッカーに入ったところを見られているかどうか ===
-    private bool isLooked = false;
-    public bool IsLooked => isLooked;
-
     // === 見ている恐竜の一元化 ===
     public static List<Dinosaur_Base> dinosLookingAtPlayer = new List<Dinosaur_Base>();
 
@@ -74,10 +70,32 @@ public class Dinosaur_Base : MonoBehaviour
     {
         actuator.TurnToMoveDirection();
 
+        bool canSeePlayer = sensor.CanSeePlayer();
+        UpdateLookingList(canSeePlayer);
+
         DinosaurState state = brain.Think(
-            sensor.CanSeePlayer(), sensor.HearFootstep(), sensor.DistanceToPlayer);
+            canSeePlayer, sensor.HearFootstep(), sensor.DistanceToPlayer);
 
         actuator.Act(state, playerTransform.position);
+    }
+
+    // プレイヤーが見えている間だけ、見ている恐竜の一覧に入れる
+    private void UpdateLookingList(bool canSeePlayer)
+    {
+        if (!canSeePlayer)
+        {
+            dinosLookingAtPlayer.Remove(this);
+        }
+        else if (!dinosLookingAtPlayer.Contains(this))
+        {
+            dinosLookingAtPlayer.Add(this);
+        }
+    }
+
+    // 一覧は static でシーンをまたいで残るため、いなくなるときに外す
+    private void OnDisable()
+    {
+        dinosLookingAtPlayer.Remove(this);
     }
 
     public bool IsFoundingPlayer()
