@@ -16,37 +16,39 @@ public class DinosaurBrain
 {
     private const float IdleDuration = 4f;
     private const float RoarDuration = 2.5f;
+    private const float SearchDuration = 3f;   // 音がした場所で見回す秒数
+    private const float ArriveDistance = 1.5f; // 音がした場所に着いたとみなす距離
 
-    private readonly float vigilanceEndDistance; // これ以上離れたら警戒をやめる
-    private readonly float lostSightDelay;       // 見失ってから追跡をやめるまでの秒数
+    private readonly float lostSightDelay; // 見失ってから追跡をやめるまでの秒数
 
     private DinosaurState current = DinosaurState.Patrol;
     private float stateTimer = 0f; // 今の状態になってからの秒数
     private float lostSightTimer = 0f;
+    private float searchTimer = 0f;
     private float nextIdleTime = 0f;
 
-    public DinosaurBrain(float vigilanceEndDistance, float lostSightDelay)
+    public DinosaurBrain(float lostSightDelay)
     {
-        this.vigilanceEndDistance = vigilanceEndDistance;
         this.lostSightDelay = lostSightDelay;
     }
 
     // FixedUpdate ごとに1回呼び、今とるべき状態を返す
-    public DinosaurState Think(bool isPlayerVisible, HeardFootstep footstep, float distanceToPlayer)
+    public DinosaurState Think(bool isPlayerVisible, HeardFootstep footstep, float distanceToSound)
     {
-        DinosaurState next = Evaluate(isPlayerVisible, footstep, distanceToPlayer);
+        DinosaurState next = Evaluate(isPlayerVisible, footstep, distanceToSound);
         if (next != current)
         {
             current = next;
             stateTimer = 0f;
             lostSightTimer = 0f;
+            searchTimer = 0f;
         }
 
         stateTimer += Time.deltaTime;
         return current;
     }
 
-    private DinosaurState Evaluate(bool isPlayerVisible, HeardFootstep footstep, float distanceToPlayer)
+    private DinosaurState Evaluate(bool isPlayerVisible, HeardFootstep footstep, float distanceToSound)
     {
         switch (current)
         {
@@ -70,7 +72,14 @@ public class DinosaurBrain
 
             case DinosaurState.Vigilance:
                 if (isPlayerVisible) return DinosaurState.Roar;
-                if (distanceToPlayer >= vigilanceEndDistance) return DinosaurState.Patrol;
+                // 音がした場所に着くまでと、また音がしたときは数え直す
+                if (footstep != HeardFootstep.None || distanceToSound > ArriveDistance)
+                {
+                    searchTimer = 0f;
+                    break;
+                }
+                searchTimer += Time.deltaTime;
+                if (searchTimer >= SearchDuration) return DinosaurState.Patrol;
                 break;
 
             case DinosaurState.Roar:

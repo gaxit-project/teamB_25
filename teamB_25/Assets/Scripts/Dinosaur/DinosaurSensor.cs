@@ -8,6 +8,7 @@ public enum HeardFootstep
     RunNear, // 近くで走った
     RunFar,  // 遠くで走った
 }
+
 /// <summary>
 /// 恐竜の知覚。プレイヤーが見えるか、足音が聞こえるかを調べるだけで、状態は変えない。
 /// </summary>
@@ -24,10 +25,23 @@ public class DinosaurSensor
     private readonly float runHearingRange;  // 走る音が聞こえる距離
     private bool sawPlayer = false; // 最後に調べたとき、プレイヤーが見えていたか
 
-    // プレイヤーまでの距離
-    public float DistanceToPlayer => Vector3.Distance(self.position, player.position);
+    // 最後に足音が聞こえた場所
+    public Vector3 LastSoundPosition { get; private set; }
 
-    public DinosaurSensor(Transform self, Transform player, PlayerBase playerBase,float detectionRange, float detectionAngle,float walkHearingRange, float runHearingRange)
+    // 最後に足音が聞こえた場所までの水平距離
+    public float DistanceToLastSound
+    {
+        get
+        {
+            Vector3 toSound = LastSoundPosition - self.position;
+            toSound.y = 0f;
+            return toSound.magnitude;
+        }
+    }
+
+    public DinosaurSensor(Transform self, Transform player, PlayerBase playerBase,
+        float detectionRange, float detectionAngle,
+        float walkHearingRange, float runHearingRange)
     {
         this.self = self;
         this.player = player;
@@ -48,6 +62,17 @@ public class DinosaurSensor
         return sawPlayer;
     }
 
+    // どんな足音が聞こえたか。聞こえたら、その場所を覚える
+    public HeardFootstep HearFootstep()
+    {
+        HeardFootstep footstep = CheckFootstep();
+        if (footstep != HeardFootstep.None)
+        {
+            LastSoundPosition = player.position;
+        }
+        return footstep;
+    }
+
     // 視野角 → 遮蔽物 の順で調べる
     private bool IsInSight()
     {
@@ -58,16 +83,20 @@ public class DinosaurSensor
 
         // モデルの正面が -Z のため、forward の逆を正面として扱う
         if (Vector3.Angle(-self.forward, direction) > detectionAngle) return false;
+
         // ロッカーなどのトリガーは視線を遮らないので無視する
-        if (!Physics.Raycast(origin, direction, out RaycastHit hit, detectionRange,Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+        if (!Physics.Raycast(origin, direction, out RaycastHit hit, detectionRange,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+
         return hit.transform == player;
     }
-    // どんな足音が聞こえたかを調べる
-    public HeardFootstep HearFootstep()
+
+    // 隠れ状態 → 距離 → 歩き・走り の順で調べる
+    private HeardFootstep CheckFootstep()
     {
         if (playerBase.IsFounding) return HeardFootstep.None; // 隠れている間は聞こえない
 
-        float distance = DistanceToPlayer;
+        float distance = Vector3.Distance(self.position, player.position);
         if (distance < walkHearingRange)
         {
             if (playerBase.IsRunningNow) return HeardFootstep.RunNear;

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
+
 /// <summary>
 /// 恐竜AI本体。設定値を持ち、知覚(Sensor) → 判断(Brain) → 行動(Actuator) の順に呼び出す。
 /// 連携: PlayerBase(プレイヤーの状態), DinosaurAnimationManager, AudioManager, WarningUIManager
@@ -58,7 +59,7 @@ public class Dinosaur_Base : MonoBehaviour
 
         sensor = new DinosaurSensor(transform, playerTransform, playerScript,
             detectionRange, detectionAngle, vigilanceWalkDistance, vigilanceRunDistance);
-        brain = new DinosaurBrain(vigilanceRunDistance, lostSightDelay);
+        brain = new DinosaurBrain(lostSightDelay);
         actuator = new DinosaurActuator(transform, modelTransform,
             GetComponent<NavMeshAgent>(), GetComponent<DinosaurAnimationManager>(),
             warningUIManager, patrolPoints,
@@ -71,12 +72,13 @@ public class Dinosaur_Base : MonoBehaviour
         actuator.TurnToMoveDirection();
 
         bool canSeePlayer = sensor.CanSeePlayer();
+        HeardFootstep footstep = sensor.HearFootstep();
         UpdateLookingList(canSeePlayer);
 
         DinosaurState state = brain.Think(
-            canSeePlayer, sensor.HearFootstep(), sensor.DistanceToPlayer);
+            canSeePlayer, footstep, sensor.DistanceToLastSound);
 
-        actuator.Act(state, playerTransform.position);
+        actuator.Act(state, playerTransform.position, sensor.LastSoundPosition);
     }
 
     // プレイヤーが見えている間だけ、見ている恐竜の一覧に入れる
