@@ -49,10 +49,11 @@ public class DinosaurActuator
         }
     }
 
+    private bool IsMoving => agent.velocity.sqrMagnitude > 0.01f;
     // 進んでいる方向へ少しずつ向きを変える
     public void TurnToMoveDirection()
     {
-        if (agent.velocity.sqrMagnitude <= 0.01f) return;
+        if (!IsMoving) return;
 
         Quaternion targetRotation = Quaternion.LookRotation(agent.velocity.normalized);
 
@@ -80,6 +81,7 @@ public class DinosaurActuator
             case DinosaurState.Roar: Roar(); break;
             case DinosaurState.Chase: Chase(playerPosition); break;
         }
+        UpdateFootstepSE();
     }
 
     private void SwitchState(DinosaurState newState)
@@ -133,7 +135,6 @@ public class DinosaurActuator
     {
         if (patrolPoints.Length == 0) return;
 
-        UpdateFootstepSE(AudioDefine.Walk);
         animationManager?.PlayWalk();
 
         if (!agent.pathPending && agent.remainingDistance <= 0.2f)
@@ -182,20 +183,26 @@ public class DinosaurActuator
         agent.isStopped = false;
         animationManager?.PlayRun();
         agent.SetDestination(playerPosition);
-        UpdateFootstepSE(AudioDefine.Dash);
     }
 
     // 足音SEの切り替え。同じSEが鳴っている間は再生し直さない
-    private void UpdateFootstepSE(string newSE)
+    // 動いている間だけ足音を鳴らす。同じ足音が鳴っている間は再生し直さない
+    private void UpdateFootstepSE()
     {
-        if (AudioManager.Instance == null || currentSE == newSE) return;
+        if (AudioManager.Instance == null) return;
 
-        if (!string.IsNullOrEmpty(currentSE))
-        {
-            AudioManager.Instance.DestroySE(currentSE, self);
-        }
+        string newSE = GetFootstepSE();
+        if (currentSE == newSE) return;
 
-        AudioManager.Instance.PlaySELoop(newSE, self);
+        if (currentSE != "") AudioManager.Instance.DestroySE(currentSE, self);
+        if (newSE != "") AudioManager.Instance.PlaySELoop(newSE, self);
         currentSE = newSE;
+    }
+
+    // 今鳴らす足音。止まっているときは空文字
+    private string GetFootstepSE()
+    {
+        if (!IsMoving) return "";
+        return currentState == DinosaurState.Chase ? AudioDefine.Dash : AudioDefine.Walk;
     }
 }
