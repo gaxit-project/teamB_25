@@ -56,7 +56,7 @@ public class DinosaurBrain
                 switch (footstep)
                 {
                     case HeardFootstep.RunNear:
-                        return DinosaurState.Chase;
+                        return DinosaurState.Roar;
                     case HeardFootstep.Walk:
                     case HeardFootstep.RunFar:
                         return DinosaurState.Vigilance;
