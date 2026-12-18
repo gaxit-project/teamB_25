@@ -7,7 +7,6 @@ using UnityEngine.UI;
 /// <summary>
 /// プレイヤー本体。移動・ダッシュ(スタミナ)・ロッカーに隠れる・ブレーカー起動・敵との接触による死亡を担当する。
 /// 入力は Input System(GameInputs)で受け取る。
-/// 恐竜AI(Dinosaur_Base)は IsFounding / IsRunningNow / IsWalkingNow / LookedHiding を参照して、
 /// プレイヤーの発見・警戒を判定する。
 /// 連携: Dinosaur_Base, FirstPersonCameraController(隠れ解除時の向き設定), Breaker,
 ///       SceneChangeManager, AudioManager
@@ -54,8 +53,6 @@ public class PlayerBase : MonoBehaviour
     public float effectDuration = 3.0f; // 死亡演出の再生時間
     private bool isDeadProcessing = false; // 死亡処理が二重に走らないように制御
 
-    private Dinosaur_Base dinosaur_Base;
-
     // 隠れている間 true。恐竜AIが参照する
     private bool isFounding = false;
     public bool IsFounding => isFounding;
@@ -72,7 +69,6 @@ public class PlayerBase : MonoBehaviour
 
     // 隠れるところを恐竜に見られていたか。恐竜AIが参照する
     private bool lookedHiding = false;
-    public bool LookedHiding => lookedHiding;
 
     public int Hp = 0;
 
@@ -108,12 +104,6 @@ public class PlayerBase : MonoBehaviour
 
     void Start()
     {
-        GameObject enemy = GameObject.FindWithTag("Enemy");
-        if (enemy != null)
-        {
-            dinosaur_Base = enemy.GetComponent<Dinosaur_Base>();
-        }
-
         countdownActive = false;
 
         if (deathEffectImage != null)
@@ -215,6 +205,9 @@ public class PlayerBase : MonoBehaviour
                 isTurning = false;
             }
 
+            // 隠れる直前に、恐竜に見られていたかを記録する
+            lookedHiding = Dinosaur_Base.dinosLookingAtPlayer.Count > 0;
+
             EnterHide();
             maxHideTime = defaultHideTime;
             currentHideTime = defaultHideTime;
@@ -225,9 +218,6 @@ public class PlayerBase : MonoBehaviour
                 StopCoroutine(hideCoroutine);
             }
             hideCoroutine = StartCoroutine(HideCountdown());
-
-            // 隠れた時点で、恐竜に見られていたかを記録する
-            lookedHiding = Dinosaur_Base.dinosLookingAtPlayer.Count > 0;
         }
         else
         {
@@ -469,8 +459,8 @@ public class PlayerBase : MonoBehaviour
         hideTimeImage.gameObject.SetActive(true);
 
         // 見られながら隠れた場合は、ロッカーのColliderを無効にして接触判定を通す
-        if (dinosaur_Base != null && currentHideCollider != null
-            && currentHideCollider.CompareTag("HidePlace") && dinosaur_Base.IsLooked)
+        if (lookedHiding && currentHideCollider != null
+    && currentHideCollider.CompareTag("HidePlace"))
         {
             currentHideCollider.enabled = false;
         }

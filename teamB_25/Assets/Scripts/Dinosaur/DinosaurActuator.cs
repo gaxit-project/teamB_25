@@ -123,6 +123,7 @@ public class DinosaurActuator
 
             case DinosaurState.Chase:
                 agent.speed = chaseSpeed;
+                agent.stoppingDistance = 0f;
                 agent.isStopped = false;
                 break;
         }
