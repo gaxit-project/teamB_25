@@ -24,6 +24,8 @@ public class DinosaurActuator
     private bool hasRoared = false;
     private string currentSE = ""; // 現在再生中の足音SE名
 
+    private bool IsMoving => agent.velocity.sqrMagnitude > 0.01f;
+
     public DinosaurActuator(Transform self, Transform model, NavMeshAgent agent,
         DinosaurAnimationManager animationManager, WarningUIManager warningUIManager,
         Transform[] patrolPoints, float patrolSpeed, float vigilanceSpeed,
@@ -49,7 +51,6 @@ public class DinosaurActuator
         }
     }
 
-    private bool IsMoving => agent.velocity.sqrMagnitude > 0.01f;
     // 進んでいる方向へ少しずつ向きを変える
     public void TurnToMoveDirection()
     {
@@ -66,7 +67,7 @@ public class DinosaurActuator
     }
 
     // FixedUpdate ごとに1回呼び、状態に合わせて動く
-    public void Act(DinosaurState state, Vector3 playerPosition)
+    public void Act(DinosaurState state, Vector3 playerPosition, Vector3 soundPosition)
     {
         if (state != currentState)
         {
@@ -77,10 +78,11 @@ public class DinosaurActuator
         {
             case DinosaurState.Patrol: Patrol(); break;
             case DinosaurState.Idle: Idle(); break;
-            case DinosaurState.Vigilance: Vigilance(playerPosition); break;
+            case DinosaurState.Vigilance: Vigilance(soundPosition); break;
             case DinosaurState.Roar: Roar(); break;
             case DinosaurState.Chase: Chase(playerPosition); break;
         }
+
         UpdateFootstepSE();
     }
 
@@ -125,7 +127,7 @@ public class DinosaurActuator
 
             case DinosaurState.Chase:
                 agent.speed = chaseSpeed;
-                agent.stoppingDistance = 0f;
+                agent.stoppingDistance = 0f; // 手前で止まらず、触れるところまで近づく
                 agent.isStopped = false;
                 break;
         }
@@ -146,9 +148,7 @@ public class DinosaurActuator
 
     private void Idle()
     {
-        // 首振り演出
-        float rotationSpeed = 30f;
-        self.Rotate(0f, Mathf.Sin(Time.time * 2f) * rotationSpeed * Time.deltaTime, 0f);
+        LookAround();
 
         if (playedIdleAnimation) return;
 
@@ -159,11 +159,20 @@ public class DinosaurActuator
         playedIdleAnimation = true;
     }
 
-    // ゆっくりプレイヤーへ近づく
-    private void Vigilance(Vector3 playerPosition)
+    // 音がした場所へゆっくり近づき、着いたら見回す
+    private void Vigilance(Vector3 soundPosition)
     {
-        animationManager?.PlayWalk();
-        agent.SetDestination(playerPosition);
+        agent.SetDestination(soundPosition);
+
+        if (IsMoving)
+        {
+            animationManager?.PlayWalk();
+        }
+        else
+        {
+            animationManager?.PlayIdle();
+            LookAround();
+        }
     }
 
     private void Roar()
@@ -185,7 +194,13 @@ public class DinosaurActuator
         agent.SetDestination(playerPosition);
     }
 
-    // 足音SEの切り替え。同じSEが鳴っている間は再生し直さない
+    // 首振り演出
+    private void LookAround()
+    {
+        float rotationSpeed = 30f;
+        self.Rotate(0f, Mathf.Sin(Time.time * 2f) * rotationSpeed * Time.deltaTime, 0f);
+    }
+
     // 動いている間だけ足音を鳴らす。同じ足音が鳴っている間は再生し直さない
     private void UpdateFootstepSE()
     {
