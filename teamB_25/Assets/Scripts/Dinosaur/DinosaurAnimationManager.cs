@@ -2,6 +2,9 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
+/// <summary>
+/// 恐竜のアニメーション再生。Animator のステート名をこのクラスの外に出さないための窓口。
+/// </summary>
 public class DinosaurAnimationManager : MonoBehaviour
 {
     private Animator animator;
@@ -28,7 +31,7 @@ public class DinosaurAnimationManager : MonoBehaviour
 
     public void PlayLeap()
     {
-        // Y軸180度回転（現在のX,Zは保持）
+        // Y軸の向きを180度にする（X, Zは今の値のまま）
         Vector3 currentEulerAngles = transform.eulerAngles;
         transform.eulerAngles = new Vector3(currentEulerAngles.x, 180f, currentEulerAngles.z);
 

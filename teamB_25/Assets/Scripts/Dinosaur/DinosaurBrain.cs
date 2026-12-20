@@ -1,21 +1,23 @@
 using UnityEngine;
 
+/// <summary>恐竜の状態</summary>
 public enum DinosaurState
 {
-    Patrol,
-    Idle,
-    Vigilance,
-    Chase,
-    Roar,
+    Patrol,    // 巡回：決まったルートを歩く
+    Idle,      // 待機：立ち止まって見回す
+    Vigilance, // 警戒：音がした場所を調べる
+    Chase,     // 追跡：プレイヤーを追いかける
+    Roar,      // 咆哮：見つけたことをプレイヤーに知らせる
 }
 
 /// <summary>
-/// 恐竜の判断。知覚の結果から次の状態を決めるだけで、移動や音は扱わない。
+/// 恐竜の「判断」。知覚の結果を受け取り、次の状態を決める。
+/// 状態遷移はすべてこのクラスの Evaluate() にある。移動や音は扱わない。
 /// </summary>
 public class DinosaurBrain
 {
-    private const float IdleDuration = 4f;
-    private const float RoarDuration = 2.5f;
+    private const float IdleDuration = 4f;     // 待機する秒数
+    private const float RoarDuration = 2.5f;   // 咆哮する秒数（プレイヤーが逃げ始める猶予になる）
     private const float SearchDuration = 3f;   // 音がした場所で見回す秒数
     private const float ArriveDistance = 1.5f; // 音がした場所に着いたとみなす距離
 
@@ -23,9 +25,9 @@ public class DinosaurBrain
 
     private DinosaurState current = DinosaurState.Patrol;
     private float stateTimer = 0f; // 今の状態になってからの秒数
-    private float lostSightTimer = 0f;
-    private float searchTimer = 0f;
-    private float nextIdleTime = 0f;
+    private float lostSightTimer = 0f; // 見失ってからの秒数
+    private float searchTimer = 0f;    // 音がした場所で見回している秒数
+    private float nextIdleTime = 0f;   // 次に待機へ入る時刻
 
     public DinosaurBrain(float lostSightDelay)
     {
@@ -48,6 +50,7 @@ public class DinosaurBrain
         return current;
     }
 
+    // 次の状態を決める。今の状態を続けるときは current を返す
     private DinosaurState Evaluate(bool isPlayerVisible, HeardFootstep footstep, float distanceToSound)
     {
         switch (current)
@@ -58,6 +61,7 @@ public class DinosaurBrain
                 switch (footstep)
                 {
                     case HeardFootstep.RunNear:
+                        // いきなり追跡せず、必ず咆哮をはさむ（BGMと警告UIは咆哮で出る）
                         return DinosaurState.Roar;
                     case HeardFootstep.Walk:
                     case HeardFootstep.RunFar:
@@ -87,7 +91,7 @@ public class DinosaurBrain
                 break;
 
             case DinosaurState.Chase:
-                // 一瞬見失っただけでは追跡をやめない
+                // 一瞬見失っただけで諦めないよう、しばらく追い続ける
                 if (isPlayerVisible)
                 {
                     lostSightTimer = 0f;

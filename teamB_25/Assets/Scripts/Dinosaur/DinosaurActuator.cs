@@ -2,7 +2,8 @@ using UnityEngine;
 using UnityEngine.AI;
 
 /// <summary>
-/// 恐竜の行動。渡された状態に合わせて移動・アニメーション・音を実行するだけで、状態は決めない。
+/// 恐竜の「行動」。渡された状態に合わせて、移動・アニメーション・音を実行する。
+/// 状態は決めない（決めるのは DinosaurBrain）。
 /// </summary>
 public class DinosaurActuator
 {
@@ -24,6 +25,7 @@ public class DinosaurActuator
     private bool hasRoared = false;
     private string currentSE = ""; // 現在再生中の足音SE名
 
+    // 実際に動いているか。止まっている間は向きの更新と足音を止める
     private bool IsMoving => agent.velocity.sqrMagnitude > 0.01f;
 
     public DinosaurActuator(Transform self, Transform model, NavMeshAgent agent,
@@ -86,6 +88,7 @@ public class DinosaurActuator
         UpdateFootstepSE();
     }
 
+    // 状態が変わったときに1回だけ行う処理
     private void SwitchState(DinosaurState newState)
     {
         // 追跡をやめるときは追跡BGMと警告UIを止める
@@ -133,6 +136,7 @@ public class DinosaurActuator
         }
     }
 
+    // 巡回ポイントを順番に回る
     private void Patrol()
     {
         if (patrolPoints.Length == 0) return;
@@ -146,13 +150,14 @@ public class DinosaurActuator
         }
     }
 
+    // 立ち止まって見回す
     private void Idle()
     {
         LookAround();
 
         if (playedIdleAnimation) return;
 
-        // 80%で通常の待機、20%で匂いを嗅ぐ
+        // 生き物らしく見せるため、20%の確率で匂いを嗅ぐ
         if (Random.value < 0.8f) animationManager?.PlayIdle();
         else animationManager?.PlaySniff();
 
@@ -175,6 +180,7 @@ public class DinosaurActuator
         }
     }
 
+    // その場で止まり、1回だけ吠える
     private void Roar()
     {
         agent.velocity = Vector3.zero;
@@ -187,6 +193,7 @@ public class DinosaurActuator
         hasRoared = true;
     }
 
+    // プレイヤーを走って追いかける
     private void Chase(Vector3 playerPosition)
     {
         agent.isStopped = false;
@@ -201,7 +208,8 @@ public class DinosaurActuator
         self.Rotate(0f, Mathf.Sin(Time.time * 2f) * rotationSpeed * Time.deltaTime, 0f);
     }
 
-    // 動いている間だけ足音を鳴らす。同じ足音が鳴っている間は再生し直さない
+    // 足音を、今の動きに合わせて切り替える。
+    // 状態ごとに鳴らすと止め忘れが起きるため、毎回ここで決める
     private void UpdateFootstepSE()
     {
         if (AudioManager.Instance == null) return;

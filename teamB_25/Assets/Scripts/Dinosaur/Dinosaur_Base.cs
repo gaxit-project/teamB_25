@@ -3,7 +3,10 @@ using UnityEngine;
 using UnityEngine.AI;
 
 /// <summary>
-/// 恐竜AI本体。設定値を持ち、知覚(Sensor) → 判断(Brain) → 行動(Actuator) の順に呼び出す。
+/// 恐竜AIの入口。設定値を持ち、次の3つを順番に呼び出す。
+///   知覚 DinosaurSensor   … 見えたか、聞こえたか
+///   判断 DinosaurBrain    … 次にどの状態になるか
+///   行動 DinosaurActuator … 移動・アニメーション・音
 /// 連携: PlayerBase(プレイヤーの状態), DinosaurAnimationManager, AudioManager, WarningUIManager
 /// </summary>
 [RequireComponent(typeof(NavMeshAgent))]
@@ -39,7 +42,8 @@ public class Dinosaur_Base : MonoBehaviour
     [SerializeField] private float detectionRange = 10f;
     [SerializeField] private float detectionAngle = 30f;
 
-    // === 見ている恐竜の一元化 ===
+    // 今プレイヤーが見えている恐竜の一覧。
+    // 隠れるところを見られたかを、PlayerBase が恐竜全員分まとめて調べるために使う
     public static List<Dinosaur_Base> dinosLookingAtPlayer = new List<Dinosaur_Base>();
 
     void Start()
@@ -66,7 +70,7 @@ public class Dinosaur_Base : MonoBehaviour
             patrolSpeed, vigilanceSpeed, chaseSpeed, turnSpeed);
     }
 
-    // 処理順: 向き更新 → 知覚 → 判断 → 行動
+    // 向き更新 → 知覚 → 判断 → 行動 の順に処理する
     void FixedUpdate()
     {
         actuator.TurnToMoveDirection();

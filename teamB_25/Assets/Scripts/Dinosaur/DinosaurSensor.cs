@@ -10,7 +10,8 @@ public enum HeardFootstep
 }
 
 /// <summary>
-/// 恐竜の知覚。プレイヤーが見えるか、足音が聞こえるかを調べるだけで、状態は変えない。
+/// 恐竜の「知覚」。プレイヤーが見えるか、足音が聞こえるかを調べる。
+/// 調べた結果を返すだけで、次の行動は決めない（決めるのは DinosaurBrain）。
 /// </summary>
 public class DinosaurSensor
 {
@@ -23,7 +24,7 @@ public class DinosaurSensor
     private readonly float detectionAngle;
     private readonly float walkHearingRange; // 歩く音が聞こえる距離
     private readonly float runHearingRange;  // 走る音が聞こえる距離
-    private bool sawPlayer = false; // 最後に調べたとき、プレイヤーが見えていたか
+    private bool sawPlayer = false; // 隠れる直前まで見えていたかを覚えておく
 
     // 最後に足音が聞こえた場所
     public Vector3 LastSoundPosition { get; private set; }
@@ -52,7 +53,9 @@ public class DinosaurSensor
         this.runHearingRange = runHearingRange;
     }
 
-    // プレイヤーが見えるか。隠れている間は、隠れる直前に見えていたかどうかを返す
+    // プレイヤーが見えるか。
+    // 隠れている間は調べ直さず、隠れる直前の結果を返す。
+    // これで「隠れるところを見た恐竜だけがロッカーまで来る」動きになる
     public bool CanSeePlayer()
     {
         if (!playerBase.IsFounding)
@@ -78,13 +81,14 @@ public class DinosaurSensor
     {
         Vector3 origin = self.position + Vector3.up * EyeHeight;
         Vector3 toPlayer = player.position - origin;
-        toPlayer.y = 0f; // 高低差は無視する
+        toPlayer.y = 0f; // 高低差は無視し、水平方向だけで判定する
         Vector3 direction = toPlayer.normalized;
 
         // モデルの正面が -Z のため、forward の逆を正面として扱う
         if (Vector3.Angle(-self.forward, direction) > detectionAngle) return false;
 
-        // ロッカーなどのトリガーは視線を遮らないので無視する
+        // ロッカーの周りには操作ガイド用のトリガーがある。
+        // 無視しないと視線がトリガーに当たり、ロッカー前のプレイヤーが見えなくなる
         if (!Physics.Raycast(origin, direction, out RaycastHit hit, detectionRange,
             Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
 
